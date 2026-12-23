@@ -1,0 +1,18 @@
+# SDCC / sdasz80 build artifacts
+*.rel
+*.lst
+*.asm
+*.ihx
+*.sym
+*.noi
+*.map
+*.lk
+*.adb
+*.cdb
+*.bak*
+*.log
+
+# Generated build includes and scratch binaries
+src/safe.inc
+src/play.inc
+src/TRKPLAY.COM
