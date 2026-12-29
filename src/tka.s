@@ -766,9 +766,12 @@ _next_row:
 	pop af
 	or a
 	jr z,7$
+	ld a,c
+	or a
+	jr nz,7$		; E6x pattern loop: not a song loop
 	ld a,(_loopf)
-	or c
-	jr nz,7$
+	or a
+	jr nz,10$
 	ld a,(_row)
 	ld l,a
 	ld a,(_pos)
@@ -776,6 +779,19 @@ _next_row:
 	jr z,7$
 	ld a,#1
 	ld (_endf),a
+	jr 7$
+	; ---- UX change (loop timer): Loop on and a Bxx jump landed on an already played (pos,row)
+	; = the song loops back -> restart the elapsed timer at 00:00 so elapsed never exceeds total ----
+10$:	ld a,(_row)
+	ld l,a
+	ld a,(_pos)
+	call _vis_tst
+	jr z,7$
+	ld hl,#0
+	ld (_play_secs),hl
+	ld (_play_acc),hl
+	ld (_play_acc+2),hl
+	; ---- end UX change ----
 7$:	ld a,#0xFF
 	ld (_jump_pos),a
 	ld (_brk_row),a

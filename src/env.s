@@ -275,6 +275,8 @@ _hw_fast:
 	push hl
 	pop ix
 	ld l,#0
+	bit 7,O_v(ix)
+	jp nz,hfx
 	ld a,O_has(ix)
 	or a
 	jp z,hfx

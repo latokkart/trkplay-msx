@@ -1,20 +1,25 @@
-# TRKPLAY v1.7
+# TRKPLAY v1.8
 
 MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (MoonSound / Shockwave, up to 2 MB sample RAM), running under MSX-DOS2 / Nextor.
 
-> Formerly `xmplay-msx`. The legacy **XMPLAY v2.0** (and v1.0) releases remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
+> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.7** and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
 
 *Vibecoded by Latok in 2026 using Grok Agent*
 
 ## Features
 - **Multi-format playback:**
   - **ProTracker MOD** (4–8+ channels), including H0ffman ProTracker upgrades: up to 122 static `9xx` wave headers (118 on 8-ch) with frequency sorting, `Bxx`+`Dxx` and `(pos, row)` visited-row loop detection, `F00` song stop, Sample Swap on Loop with click-free voice handoff, and ProTracker zero-parameter no-memory (`100`/`200`/`500`/`600`/`A00`)
-  - **Scream Tracker 3 S3M**
+  - **Scream Tracker 3 S3M**, including PCM samples, AdLib/FM instruments, and mixed PCM+FM songs
   - **FastTracker II XM** (up to 32 channels on the 24 OPL4 voices with dynamic voice allocation, volume/panning envelopes, fadeout, auto-vibrato, and long >64 KB samples)
+- **S3M AdLib/FM via the OPL4's OPL3 core:** up to 18 two-operator FM channels alongside the PCM wave channels
+  - AdLib melody channels 16–24 and drum channels 25–29, and instrument types 2–7
+  - OPL3 stereo panning
+  - FM pitch calculated using each instrument's C2SPD, with the FM output level matched to the libopenmpt reference
+  - Zero runtime `mem_mode = 1` writes during playback; FM output is silenced on exit
 - **Click-free real-hardware OPL4 playback:** zero runtime `mem_mode = 1` writes during playback and clean voice rotation
 - **Multi-slot / expanded-subslot mapper RAM:** automatically uses all available MSX-DOS2 / Nextor internal and external cartridge mapper RAM (e.g. 512 KB internal + 1 MB Carnivore2)
 - **Interactive file selector:** browse drives and directories, toggle loop mode, play songs, and replay or return to the file list when finished
-- **Real-time display:** adaptive full-width per-channel visualizer (`[T]` to toggle) and progress bar with `mm:ss / mm:ss` timer
+- **Real-time display:** adaptive full-width per-channel visualizer (`[T]` to toggle) and progress bar with `mm:ss / mm:ss` timer. In loop mode (**Loop: on** / `/L`), the elapsed timer restarts at 00:00 when the song jumps back to a previously played section
 - **Z80-safe startup check:** immediately returns cleanly to DOS with `MSX turboR and OPL4 required!` if run on a non-turboR MSX or without an OPL4
 
 ## Requirements
@@ -56,6 +61,17 @@ cd src
 ./build.sh
 ```
 This builds `src/TRKPLAY.COM`.
+
+## Changelog
+
+### v1.8
+- Added S3M AdLib/FM support through the OPL4's OPL3 core (up to 18 two-operator FM channels), including mixed PCM+FM songs. FM patches are stored in mapper RAM and use no OPL4 sample RAM.
+- Adjusted the FM pitch according to C2SPD and matched the FM output level to the libopenmpt reference.
+- With looping enabled, the elapsed timer now restarts at 00:00 when the song jumps back.
+- Memory layout adjustments keep all three formats in a single `TRKPLAY.COM` binary.
+
+### v1.7
+- Multi-format MOD, S3M (PCM), and XM playback, interactive file selector, visualizer, ProTracker compatibility improvements, and Z80-safe startup check. [TRKPLAY v1.7 remains available](https://github.com/latokkart/trkplay-msx/releases/tag/trkplay-v1.7).
 
 ## Example Songs
 - `AQUABABE.XM` (18 channels)

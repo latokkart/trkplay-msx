@@ -5,10 +5,12 @@
 #include "tables.h"
 extern uint8_t g_amiga;
 uint8_t g_fmt; /* 0=XM, 1=MOD, 2=S3M */
+static uint8_t s3m_adlib_ins, s3m_adlib_ch;
 #define SMP_RAW_S 0x20
 #define SMP_RAW_U 0x40
 
 __sfr __at(0x7E) OREG; __sfr __at(0x7F) ODAT; __sfr __at(0xC4) OSTAT;
+__sfr __at(0xC4) FREG0; __sfr __at(0xC5) FDAT0;
 __sfr __at(0xC6) FREG1; __sfr __at(0xC7) FDAT1;
 __sfr __at(0xE6) TMRL; __sfr __at(0xE7) TMRH;
 __sfr __at(0xAA) PPIC; __sfr __at(0xA9) PPIB;
@@ -28,7 +30,7 @@ extern uint8_t get_cpu(void) __sdcccall(0); extern void set_cpu(uint16_t m) __sd
 static uint8_t cpu0=0xFF;
 /* every segment allocated while loading a song is logged, so the selector can give them all back before the next song */
 /* log lives in load-only page-1 scratch (0x77AE..0x77FF, above the loading bar text, below fbuf): not part of the restored snapshot */
-#define nseglog (*(uint8_t*)0x77AE)
+#define nseglog (*(uint8_t*)0x77FF)
 #define seglog_seg ((uint8_t*)0xC820)
 #define seglog_slt ((uint8_t*)0xC920)
 static uint16_t aseg(void){ uint16_t sg; if(nseglog>=96) return 0xFFFF; sg=all_seg_any(); if(sg!=0xFFFF){ seglog_seg[nseglog]=(uint8_t)sg; seglog_slt[nseglog++]=(uint8_t)(sg>>8); } return sg; }
@@ -80,6 +82,8 @@ typedef struct {
 #define F_TRUNC 16
 #define F_LONG 32   /* >65536 frames: played in re-pointed windows */
 #define F_LOOPED 64
+#define F_FM 128
+#define FM_MIX 0x12   /* OPL4 FM mix -6 dB L/R for S3M AdLib (matches libopenmpt level) */
 typedef struct {
   uint8_t nsmp; uint8_t keymap[96]; uint8_t vpts, vsus, vls, vle, vtype; uint16_t fade;
   uint16_t venv[24];
@@ -141,7 +145,8 @@ static uint8_t chk(void){ ld_show(); if(esc()) quit=1; return quit; }
 #endif
 static void wd(uint8_t v){ wb(); ODAT=v; WA(); }
 static void ow(uint8_t r, uint8_t v){ __critical { wb(); OREG=r; wb(); ODAT=v; WA(); } }
-static void fmw(uint8_t r, uint8_t v){ uint8_t i; FREG1=r; for(i=0;i<8;i++); FDAT1=v; for(i=0;i<8;i++); }
+static void fmw0(uint8_t r, uint8_t v){ __critical { wb(); FREG0=r; wb(); FDAT0=v; } }
+static void fmw(uint8_t r, uint8_t v){ __critical { wb(); FREG1=r; wb(); FDAT1=v; } }
 static void memaddr(uint32_t a){ ow(2,0x11); ow(3,(uint8_t)(a>>16)&0x3F); ow(4,(uint8_t)(a>>8)); ow(5,(uint8_t)a); wb(); OREG=6; }
 static void memend(void){ ow(2,0x10); }
 /* sample RAM probe: marker at the end of every 128 KB block, written top-down, read bottom-up; alias or missing RAM breaks the run */
@@ -152,9 +157,11 @@ static uint8_t ram_probe(void){ uint8_t k, b[2];
 static void opl_init(void){
   uint8_t c;
   fmw(5,3);
+  fmw0(1,0x20);
+  for(c=0;c<9;c++){ fmw0(0xB0+c,0); fmw(0xB0+c,0); }
   ow(2,0x10);
   for(c=0;c<NHW;c++){ ow(0x68+c,0x40); ow(0x50+c,0xFF); }
-  ow(0xF8,0x3F); ow(0xF9,0x00);   /* FM mute, PCM full */
+  ow(0xF8,(g_fmt==2 && s3m_adlib_ch)?FM_MIX:0x3F); ow(0xF9,0x00);   /* FM on for S3M AdLib, PCM full */
 }
 static uint8_t opl_detect(void){
   uint8_t n=0, id;
@@ -272,7 +279,7 @@ static uint32_t total_bytes(void){
 static uint16_t n_conv, n_half, n_pp, n_ppfwd, n_long; static uint32_t used;
 static uint8_t nhalfnames;
 typedef char hn_t[16];
-#define halfnames ((hn_t*)0x7700)
+#define halfnames ((hn_t*)0xCA70)
 static uint8_t fit(void){
   uint32_t avail=ramlim-SMPBASE, t, best; uint16_t i, bi; uint8_t j, bj, pass;
   t=total_bytes();
@@ -482,7 +489,7 @@ volatile uint16_t g_tmax; volatile uint32_t g_tsum;
 extern void trk_acc(chan_t *c); extern void hw_pitch_f(chan_t *c);
 #define INITPAN ((uint8_t*)0xC800)
 #define CHV ((uint8_t*)0xC880)
-static uint8_t init_gvol=64, s3m_adlib_ins, s3m_adlib_ch;
+static uint8_t init_gvol=64;
 #define LASTI ((uint8_t*)0x7800)
 #define PLN ((uint8_t*)0x7900)
 static uint8_t hasB;
@@ -499,14 +506,19 @@ static void scan(void){ uint16_t oi, p, r, lim; uint8_t c;
       if(fx==0x0B) hasB=1; if(note>=1 && note<=96) PLN[p]=(uint8_t)r;
     } }
 }
-static void vx_setup(void){ uint8_t c;
+#define CH_FM ((uint8_t*)0xC981)
+static void vx_setup(void){ uint8_t c, np=0, v=0;
   nchp= nch>MAXCH? MAXCH:(uint8_t)nch;
-  /* <=22 channels: fixed voices, voice 22 free for handover; more: channels 23+ take voices of silent channels at note-on (dynamic), voice 23 = overflow */
-  for(c=0;c<nchp;c++) CHV[c]= nchp>22 ? (c<22?c:23) : c;
+  for(c=0;c<nchp;c++) if(g_fmt!=2 || CH_FM[c]==0xFF) np++;
+  /* <=22 PCM channels: fixed voices, voice 22 free for handover; FM channels get 0x80|fm_slot (OPL3 0..17) */
+  for(c=0;c<nchp;c++){
+    if(g_fmt==2 && CH_FM[c]!=0xFF) CHV[c]=0x80|CH_FM[c];
+    else { CHV[c]= np>22 ? (v<22?v:23) : v; v++; }
+  }
 }
 static void vram_str(uint16_t addr, const char *s);
 uint32_t ld_nx, ld_st; uint8_t ld_base, ld_span, ld_q;
-static void ld_bar(uint8_t p){ char *b=(char*)0x7760; uint8_t i, n;
+static void ld_bar(uint8_t p){ char *b=(char*)0xCAB0; uint8_t i, n;
   n=(uint8_t)((p*60u)/100); memcpy(b,"Loading [",9);
   for(i=0;i<60;i++) b[9+i]=i<n?'#':'.'; b[69]=']'; b[70]=' ';
   b[71]=p>=100?'1':' '; b[72]=p>=10?'0'+(p/10)%10:' '; b[73]='0'+p%10; b[74]='%'; b[75]=0;
@@ -634,15 +646,15 @@ const uint8_t s3m_fxt[25]={
   0x1D, 0x00, 0x06, 0x05, 0xFF, 0xFF, 0x09, 0xFF, 0x1B,
   0x07, 0xFE, 0x23, 0xFF, 0x10, 0xFF, 0xFD
 };
-#define S3_CHM ((uint8_t*)0x7630)
-#define S3_RN  ((uint8_t*)0x7650)
-#define S3_RI  ((uint8_t*)0x7670)
-#define S3_RV  ((uint8_t*)0x7690)
-#define S3_RE  ((uint8_t*)0x76B0)
-#define S3_RP  ((uint8_t*)0x76D0)
-#define S3_BI  (*(uint16_t*)0x76F0)
-#define S3_BL  (*(uint16_t*)0x76F2)
-#define S3_REM (*(uint16_t*)0x76F4)
+#define S3_CHM ((uint8_t*)0xC9A8)
+#define S3_RN  ((uint8_t*)0xC9C8)
+#define S3_RI  ((uint8_t*)0xC9E8)
+#define S3_RV  ((uint8_t*)0xCA08)
+#define S3_RE  ((uint8_t*)0xCA28)
+#define S3_RP  ((uint8_t*)0xCA48)
+#define S3_BI  (*(uint16_t*)0xCA68)
+#define S3_BL  (*(uint16_t*)0xCA6A)
+#define S3_REM (*(uint16_t*)0xCA6C)
 static uint8_t s3m_get(void){
   if(S3_BI>=S3_BL){
     uint16_t g=S3_REM>2048?2048:S3_REM;
@@ -700,15 +712,24 @@ static uint8_t load_s3m(void){
   nch=0;
   for(k=0;k<32;k++){
     uint8_t cs=fbuf[64+k];
-    if(cs>=128){ S3_CHM[k]=0xFF; continue; }
-    if(cs>=16){ S3_CHM[k]=0xFF; s3m_adlib_ch++; continue; }
+    if(cs>=128 || cs>29){ S3_CHM[k]=0xFF; continue; }
+    if(cs>=16){
+      if(nch<MAXCH && s3m_adlib_ch<18){
+        S3_CHM[k]=(uint8_t)nch;
+        CH_FM[nch]=s3m_adlib_ch++;
+        INITPAN[nch]=128;
+        nch++;
+      } else S3_CHM[k]=0xFF;
+      continue;
+    }
     if(nch<MAXCH){
       S3_CHM[k]=(uint8_t)nch;
+      CH_FM[nch]=0xFF;
       INITPAN[nch]=stereo?(cs<8?0x30:0xD0):128;
       nch++;
     } else S3_CHM[k]=0xFF;
   }
-  if(!nch){ ps("No PCM channels in S3M\r\n"); return 0; }
+  if(!nch){ ps("No channels in S3M\r\n"); return 0; }
   ninst=insNum>128?128:insNum;
   npat=patNum>256?256:patNum;
   ins_pp_off=96UL+ordNum;
@@ -743,7 +764,17 @@ static uint8_t load_s3m(void){
     if(!pp) continue;
     fseek_((uint32_t)pp<<4); fread_(fbuf,80);
     typ=fbuf[0];
-    if(typ>=2){ s3m_adlib_ins++; continue; }
+    if(typ>=2 && typ<=7){
+      uint8_t *sp;
+      s3m_adlib_ins++;
+      I->nsmp=1; s=&I->s[0]; sp=(uint8_t*)s;
+      memcpy(sp,fbuf+16,4); memcpy(sp+8,fbuf+20,7);
+      s->vol=fbuf[28]>64?64:fbuf[28];
+      s->pan=128; s->flags=F_FM;
+      s3m_c2spd(rd32(fbuf+32),&s->rel,&s->fine);
+      s->addr=rd16(fbuf+32);   /* FM: raw C2SPD (low 16 bits) for exact FM pitch; 0 = default 8363 (S_addr unused for FM) */
+      continue;
+    }
     if(typ!=1 || fbuf[30]) continue;
     {
       uint32_t mseg=(((uint32_t)fbuf[13]<<16)|rd16(fbuf+14))<<4;
@@ -859,14 +890,14 @@ uint8_t load_info(void){ uint8_t k; uint16_t q;
   ld_bar(100); ld_show();
   /* ---- info screen ---- */
   ps("\x0c");
-  ps("TRKPLAY v1.7  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
+  ps("TRKPLAY v1.8  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
   ps("MOD / S3M / XM player  -  Vibecoded by Latok in 2026 using Grok Agent"); nl(); nl();
   ps("Song    : "); ps(songname); ps(g_fmt==1?" [MOD]":(g_fmt==2?" [S3M]":" [XM]")); ps(" ("); pn(songlen); ps(" pos, "); pn(npat); ps(" pat, "); pn(ninst); ps(" ins)"); nl();
   ps("Channels: "); pn(nchp); ps(" channels on "); pn(nchp>22?24:nchp); ps(" OPL4 voices"); ps(nchp>22?" (dynamic)":""); if(nch>nchp){ ps("  ignored (>32): "); pn(nch-nchp); } nl();
   ps("Tempo   : speed "); pn(tempo); ps(", BPM "); pn(bpm0); ps(flags&1?", linear freq":", Amiga freq"); ps(loopf?"   Loop: on":"   Loop: off"); nl();
   nl(); ps("What was done to fit OPL4:"); nl();
   ps(g_fmt==1?" - samples: 8-bit signed PCM":(g_fmt==2?" - samples: S3M PCM (c2spd -> rel/fine)":" - samples delta-decoded, 16-bit LE -> BE")); nl();
-  if(g_fmt==2 && (s3m_adlib_ins||s3m_adlib_ch)){ ps(" - AdLib skipped: "); pn(s3m_adlib_ins); ps(" instruments, "); pn(s3m_adlib_ch); ps(" channels"); nl(); }
+  if(g_fmt==2 && (s3m_adlib_ins||s3m_adlib_ch)){ ps(" - AdLib FM (OPL3): "); pn(s3m_adlib_ins); ps(" instruments, "); pn(s3m_adlib_ch); ps(" channels"); nl(); }
   ps(" - samples converted 16->8 bit: "); pn(n_conv); ps(n_conv?" (12-bit packing not implemented yet)":""); nl();
   ps(" - samples halved (RAM full): "); pn(n_half); nl();
   for(k=0;k<nhalfnames;k++){ ps("     \""); ps(halfnames[k]); ps("\""); nl(); }
@@ -982,7 +1013,7 @@ extern void status(void); extern void do_tick(void); extern void next_row(void);
 static uint16_t timer(void){ uint8_t h,l,h2; do{ h=TMRH; l=TMRL; h2=TMRH; }while(h!=h2); return ((uint16_t)h<<8)|l; }
 
 static void kilbuf(void){ __asm__("di"); *(uint16_t*)0xF3FA=*(uint16_t*)0xF3F8; __asm__("ei"); }
-static void silence(void){ uint8_t c; __asm__("ei"); memend(); for(c=0;c<NHW;c++){ ow(0x68+c,0x40); ow(0x50+c,0xFF); } for(c=0;c<NHW;c++) ow(0x68+c,0x00); memend(); }
+static void silence(void){ uint8_t c; __asm__("ei"); memend(); for(c=0;c<9;c++){ fmw0(0xB0+c,0); fmw(0xB0+c,0); } ow(0xF8,0x3F); for(c=0;c<NHW;c++){ ow(0x68+c,0x40); ow(0x50+c,0xFF); } for(c=0;c<NHW;c++) ow(0x68+c,0x00); memend(); }
 /* single exit path for song end, ESC (play or load) and load failure: OPL4 quiet -> mapper pages back -> ESC released -> key buffer flushed */
 static void cleanup(void){ uint8_t w=0, r=0; uint16_t t0=timer(), t;
   DB('A'); silence(); vis_vdp(0); DB('B'); put_p1(orig_p1); DB('C'); put_p2(orig_p2); DB('D'); __asm__("ei");
@@ -1055,7 +1086,7 @@ static void fs_cd(char *d){ uint8_t i; char *o=FSN+16, *p=FSP, *b=FSP; uint8_t u
   fs_scan(); sel_cur=0; sel_top=0;
   if(up) for(i=0;i<fs_n && i<255;i++) if(fs_cmp(FSE+(i<<4)+1,(uint8_t*)o)==0){ sel_cur=i; break; } }
 uint8_t fs_replay(void){
-  uint8_t *b=(uint8_t*)0x7760; memset(b,' ',80); b[80]=0; vram_str(23*80,(char*)b);
+  uint8_t *b=(uint8_t*)0xC9A8; memset(b,' ',80); b[80]=0; vram_str(23*80,(char*)b);
   vram_str(23*80,"Replay [SPACE] or return to files [RET]");
   kilbuf();
   for(;;){ uint8_t c; while(!bdos(0x0B,&R)); bdos(0x08,&R); c=(uint8_t)R.hl;
@@ -1080,7 +1111,7 @@ uint8_t fsel(void){ uint8_t c;
 /* save (1) / restore (0) the pristine resident data + load code (0x0180..0x7630) to two mapper segments, so every song starts from the exact startup state */
 static uint8_t fs_seg, pp_seg, sv_seg[2];
 static void snap1(uint8_t sg, uint8_t save, uint8_t *a, uint16_t n){ put_p2(sg); if(save) memcpy(P2,a,n); else memcpy(a,P2,n); }
-static void snap(uint8_t save){ __asm__("di"); snap1(sv_seg[0],save,(uint8_t*)0x0180,0x4000); snap1(sv_seg[1],save,(uint8_t*)0x4180,0x7630-0x4180); put_p2(orig_p2); __asm__("ei"); }
+static void snap(uint8_t save){ __asm__("di"); snap1(sv_seg[0],save,(uint8_t*)0x0180,0x4000); snap1(sv_seg[1],save,(uint8_t*)0x4180,0x77FF-0x4180); put_p2(orig_p2); __asm__("ei"); }
 /* play loop: lives in the _PLAY segment (page 1 = ps_seg while it runs) */
 void play_run(void){ uint8_t k; uint16_t q;
   endf=0; pdn=0; rowpre=0; tl_on=0; tl_t=0; pdelay=0; ploop_row=0; ploop_cnt=0; ejump=0; gvlast=0;
@@ -1123,6 +1154,7 @@ static uint8_t song(uint8_t fsel_mode){ uint8_t k; uint16_t q;
       hv_any=0; for(i2=0;i2<24;i2++) if(!hv_st[i2]) hv_any=1;
       for(i2=0;i2<768;i2++){ FNT[i2]=f; f+=(FNTP[i2>>2]>>((i2&3)*2))&3; } }
     /* ---- play ---- */
+    if(g_fmt==2 && s3m_adlib_ch){ fmw(5,3); fmw0(1,0x20); ow(0xF8,FM_MIX); }
     put_p2(orig_p2); put_p1(ps_seg);
     play_run();
     g_state=3; DBW(endf?'S':'Q'); cleanup();
@@ -1133,7 +1165,7 @@ static uint8_t song(uint8_t fsel_mode){ uint8_t k; uint16_t q;
 out:
   g_state=4; DBW('L'); cleanup(); ps(quit?"Aborted (ESC)\r\n":"Load failed\r\n"); return 1;
 }
-static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.7)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
+static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.8)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
 static void thanks(void){ ps("\x0c" "\x1b" "y5" "Thank you for using TrackPlay!\r\n"); }
 /* ---------- main ---------- */
 void main(void){

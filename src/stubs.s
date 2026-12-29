@@ -557,6 +557,15 @@ _ps_copy:
 	ld de,#0x4000
 	ld bc,#l__PLAY
 	ldir
+	; v1.8b: FM helper stored after FSEL in the COM image -> PLAY segment 0x7D90
+	ld hl,#0x8000
+	ld de,#l__PLAY
+	add hl,de
+	ld de,#l__FSEL
+	add hl,de
+	ld de,#0x7D90
+	ld bc,#0xFFFE	; patched by build.sh with FM helper length
+	ldir
 	ld a,(pscur)
 	ld hl,(_maptab)
 	ld de,#0x1E
@@ -766,3 +775,4 @@ _vis_tst:
 	ret z
 	and (hl)
 	ret
+
