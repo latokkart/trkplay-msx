@@ -1,8 +1,8 @@
-# TRKPLAY v1.9
+# TRKPLAY v1.9.1
 
 MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (MoonSound / Shockwave, up to 2 MB sample RAM), running under MSX-DOS2 / Nextor.
 
-> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.8**, **TRKPLAY v1.7**, and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
+> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.9**, **TRKPLAY v1.8**, **TRKPLAY v1.7**, and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
 
 *Vibecoded by Latok in 2026 using Grok Agent*
 
@@ -95,7 +95,13 @@ cd src
 ```
 This builds `src/TRKPLAY.COM`.
 
+Since v1.9.1, the build uses `src/trkplay_orig.asm`, which contains the mapper memory fix that is not present in `src/trkplay.c`. Regenerating this assembly from `trkplay.c` would discard that fix, so the build stops if `REBUILD=1` is set.
+
 ## Changelog
+
+### v1.9.1
+- Fixed `Out of mapper memory!` on the FS-A1ST, which occurred even with external RAM (PicoVerse, MFR). The A1ST's 256 KB internal mapper leaves only 5 free segments under DOS2/Nextor, and v1.9 asked for a 6th one there for the visualizer.
+- Snapshot/backup segments now come from any mapper slot (so external RAM is used), and the visualizer segment is released when memory is really tight. Thanks to ToriHino for the report.
 
 ### v1.9
 - Added network mode (**N**) for browsing, downloading, and playing Mod Archive modules through any UNAPI TCP/IP implementation, with lists, search, filters, and **K** to keep a downloaded track.

@@ -830,6 +830,8 @@ vis_free:
 	ret z
 	dec a
 	ld c,a
+	ld a,#0xFF
+	ld (vis_seg),a
 	ld b,#0
 	push bc
 	call _fre_seg

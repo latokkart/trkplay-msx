@@ -505,50 +505,57 @@ _fm_off:	.dw 0xFFFD
 _fs_off:	.dw 0xFFFE
 _seg_decomp:
 	jp	0x8000
-; void seg_dup(uint16_t dst_seg, uint16_t src_seg) sdcccall(0): copy full 16 KB from src_seg to dst_seg
+; void seg_dup(uint16_t p1_seg_dir, uint16_t p2_ss) sdcccall(0)
+; Copy 16 KB between primary-mapper page-1 segment (low byte of arg0)
+; and any-slot page-2 segment/slot (arg1: low=seg, high=slot).
+; Direction: high byte of arg0 == 0 -> p2->p1 (restore); != 0 -> p1->p2 (save).
 _seg_dup:
 	ld	hl,#2
 	add	hl,sp
-	ld	c,(hl)		; C = dst_seg
+	ld	c,(hl)		; C = p1_seg
 	inc	hl
+	ld	d,(hl)		; D = dir (0=p2->p1, 1=p1->p2)
 	inc	hl
-	ld	b,(hl)		; B = src_seg
+	ld	a,(hl)		; A = p2_seg
+	inc	hl
+	ld	b,(hl)		; B = p2_slot
 	push	bc
-	ld	hl,(_maptab)
-	ld	de,#0x21
-	add	hl,de
-	call	callhl
+	push	de
+	call	_p2_map_ab
+	ld	e,#0x21
+	call	sd_m
 	ld	(pscur),a
+	pop	de
 	pop	bc
-	push	bc
 	di
-	ld	a,b
-	ld	hl,(_maptab)
-	ld	de,#0x24
-	add	hl,de
-	call	callhl		; put_p2(src_seg)
-	pop	bc
 	ld	a,c
-	ld	hl,(_maptab)
-	ld	de,#0x1E
-	add	hl,de
-	call	callhl		; put_p1(dst_seg)
+	push	de
+	call	sd_p1
+	pop	de
+	ld	a,d
 	ld	hl,#0x8000
 	ld	de,#0x4000
+	or	a
+	jr	z,sd_go
+	ex	de,hl
+sd_go:
 	ld	bc,#0x4000
 	ldir
 	ld	a,(pscur)
-	ld	hl,(_maptab)
-	ld	de,#0x1E
-	add	hl,de
-	call	callhl
+	call	sd_p1
 	ld	a,(_orig_p2)
-	ld	hl,(_maptab)
-	ld	de,#0x24
-	add	hl,de
-	call	callhl
+	ld	l,a
+	ld	h,#0
+	push	hl
+	call	_put_p2
+	pop	af
 	ei
 	ret
+sd_p1:	ld	e,#0x1E
+sd_m:	ld	d,#0
+	ld	hl,(_maptab)
+	add	hl,de
+	jp	(hl)
 pscur:	.db 0
 	.globl _ovl_base,s__LOAD
 _ovl_base:	.dw s__LOAD

@@ -16,3 +16,6 @@
 src/safe.inc
 src/play.inc
 src/TRKPLAY.COM
+
+# Maintained assembly for v1.9.1 (includes the mapper memory fix)
+!src/trkplay_orig.asm

@@ -7,7 +7,10 @@ SAFE=${SAFE-0}; printf "SAFE = %s\nSIMTOP = 0\nENVQ = 0\nENVLD = 0\nNORP = 0\nNO
 OUTCOM=${OUTCOM-TRKPLAY.COM}; export OUTCOM
 SD=/usr; export PATH=$SD/bin:$PATH
 for m in crt0 stubs hlp env hwn rowa mark mark2 cto tka pla fmh unapi netasm lzdec shuffle deltmp vis5 $EXTRA; do sdasz80 -o $m.rel $m.s; done
-if [ "${REBUILD-0}" = 1 ] || [ ! -f trkplay_orig.asm ] || [ trkplay.c -nt trkplay_orig.asm ]; then sdcc $CDEF -mr800 --std-c11 --opt-code-size --max-allocs-per-node 100000 -I$SD/share/sdcc/include -S trkplay.c && cp trkplay.asm trkplay_orig.asm; else cp trkplay_orig.asm trkplay.asm; fi
+# Since v1.9.1, trkplay_orig.asm contains the mapper memory fix and is the source used by this build.
+if [ ! -f trkplay_orig.asm ]; then echo "trkplay_orig.asm is missing" >&2; exit 1; fi
+if [ "$REBUILD" = 1 ]; then echo "REBUILD=1 would overwrite trkplay_orig.asm and discard the v1.9.1 mapper memory fix; aborting." >&2; exit 1; fi
+cp trkplay_orig.asm trkplay.asm
 if [ "${REBUILD-0}" = 1 ] || [ ! -f net.rel ] || [ net.c -nt net.rel ]; then sdcc -mr800 --std-c11 --opt-code-size --max-allocs-per-node 100000 --codeseg FSEL --constseg FSEL -I$SD/share/sdcc/include -c net.c -o net.rel; fi
 python3 mvplay.py trkplay.asm $MVP fsel,fs_fmt,fs_cmp,fs_scan,fs_num,fs_str,fs_row,fs_draw,fs_cd,fs_replay
 for m in trkplay trkplay_l trkplay_p trkplay_f; do sdasz80 -plosgffw $m.rel $m.asm; done
