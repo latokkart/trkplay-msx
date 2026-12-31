@@ -133,7 +133,7 @@ static void wb(void){ uint8_t n=0; while((OSTAT&1) && --n); if(OSTAT&1) g_tob++;
 static void wl(uint8_t m){ uint16_t n=1024; while((OSTAT&m) && --n); if(OSTAT&m) g_tol++; }
 #endif
 static uint8_t esc(void){ uint8_t v; __asm__("di"); PPIC=(PPIC&0xF0)|7; v=PPIB; __asm__("ei"); return !(v&4); }
-static uint8_t quit, loopf, endf, ejump;
+static uint8_t quit, endf, ejump; uint8_t loopf;
 static uint8_t tl_pos=0xFF, tl_row, tl_on; static uint32_t tl_t; /* silent-tail auto end */
 static uint8_t chk(void){ ld_show(); if(esc()) quit=1; return quit; }
 #ifdef SAFE
@@ -461,7 +461,9 @@ typedef struct {
 typedef char chk_ch[(sizeof(chan_t)==0xEC)?1:-1]; typedef char chk_in[(sizeof(inst_t)==981)?1:-1];
 #define MAXCH 32
 /* CH[] and FNT[] live over the load-time code (load_patterns..upload), dead once playback starts */
-extern const uint16_t ovl_base; extern void put_p1(uint16_t) __sdcccall(0); extern uint16_t get_p1(void) __sdcccall(0); extern void ps_copy(uint16_t) __sdcccall(0);
+extern const uint16_t ovl_base; extern void put_p1(uint16_t) __sdcccall(0); extern uint16_t get_p1(void) __sdcccall(0); extern void seg_decomp(uint16_t seg, uint16_t src, uint16_t dst) __sdcccall(0);
+extern void seg_dup(uint16_t dst, uint16_t src) __sdcccall(0);
+extern uint16_t pl_off, fm_off, fs_off;
 static uint8_t orig_p1, ps_seg;
 #define OVL ovl_base
 #define CH ((chan_t*)OVL)
@@ -890,7 +892,7 @@ uint8_t load_info(void){ uint8_t k; uint16_t q;
   ld_bar(100); ld_show();
   /* ---- info screen ---- */
   ps("\x0c");
-  ps("TRKPLAY v1.8  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
+  ps("TRKPLAY v1.9  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
   ps("MOD / S3M / XM player  -  Vibecoded by Latok in 2026 using Grok Agent"); nl(); nl();
   ps("Song    : "); ps(songname); ps(g_fmt==1?" [MOD]":(g_fmt==2?" [S3M]":" [XM]")); ps(" ("); pn(songlen); ps(" pos, "); pn(npat); ps(" pat, "); pn(ninst); ps(" ins)"); nl();
   ps("Channels: "); pn(nchp); ps(" channels on "); pn(nchp>22?24:nchp); ps(" OPL4 voices"); ps(nchp>22?" (dynamic)":""); if(nch>nchp){ ps("  ignored (>32): "); pn(nch-nchp); } nl();
@@ -1036,8 +1038,8 @@ static void dbgst(void){ char b[25]; b[0]='B'; dbhx(b+1,g_tob); b[5]=' '; b[6]='
 #endif
 /* ---------- file selector (area _FSEL: own mapper segment, paged into page 1 only while the selector runs) ---------- */
 extern uint8_t dosix(uint16_t fn, uint16_t de, uint16_t b, uint16_t ix) __sdcccall(0);
-extern void seg_copy(uint16_t seg, uint16_t src, uint16_t len) __sdcccall(0);
-extern uint16_t play_len, fsel_len;
+extern void net_init(void);
+extern uint8_t net_enter(void);
 #define FSE ((uint8_t*)0x8000)   /* page 2 (TPA segment): 16-byte entries: kind(0=..,1=dir,2=file) name[13] kb16 */
 #define FSMAX 1000
 #define FIB ((uint8_t*)0xBF00)
@@ -1078,7 +1080,7 @@ static void fs_draw(void){ char L[80]; uint8_t r, n; uint16_t x;
       else { char ss[6]; uint8_t f=fs_fmt((char*)e+1), q; fs_str(L+2,(char*)e+1); fs_str(L+18,f==1?"MOD":f==2?"S3M":"XM");
         q=fs_num(ss,*(uint16_t*)(e+14)); memcpy(L+30-q,ss,q); fs_str(L+31,"KB"); } }
     fs_row(2+r,L); }
-  memset(L,' ',80); fs_str(L,"[Up/Dn/Lt/Rt] Move  [Space] Play  [BS] UpDir  [L] Loop  [ESC] Quit"); fs_row(23,L);
+  memset(L,' ',80); fs_str(L,(*(uint8_t*)0x7D01)?"[Up/Dn/Lt/Rt] Move [Spc] Play [BS] Up [N] Net [L] Loop [ESC] Quit":"[Up/Dn/Lt/Rt] Move [Spc] Play [BS] Up [L] Loop [ESC] Quit"); fs_row(23,L);
 }
 static void fs_cd(char *d){ uint8_t i; char *o=FSN+16, *p=FSP, *b=FSP; uint8_t up=d[0]=='.';
   if(up){ while(*p){ if(*p=='\\') b=p+1; p++; } for(i=0;i<13 && b[i];i++) o[i]=b[i]; o[i]=0; }
@@ -1094,6 +1096,8 @@ uint8_t fs_replay(void){
     if(c==0x0D || c==0x1B) return 0; }
 }
 uint8_t fsel(void){ uint8_t c;
+  net_init();
+  if(*(uint8_t*)0x7ED0){ if(net_enter()) return 1; }
   fs_scan(); if(sel_cur>=fs_n){ sel_cur=0; sel_top=0; }
   for(;;){ if(sel_cur<sel_top) sel_top=sel_cur; if(sel_cur>=sel_top+20) sel_top=sel_cur-19;
     fs_draw(); while(!bdos(0x0B,&R)); /* wait via _CONST: no BIOS cursor blinks on the list */ bdos(0x08,&R); c=(uint8_t)R.hl;
@@ -1103,13 +1107,14 @@ uint8_t fsel(void){ uint8_t c;
     else if(c==0x1D){ sel_cur=sel_cur>=20?sel_cur-20:0; if(sel_top>=20) sel_top-=20; else sel_top=0; }
     else if(c==0x1C){ sel_cur+=20; sel_top+=20; if(sel_cur>=fs_n) sel_cur=fs_n?fs_n-1:0; if(sel_top+20>fs_n) sel_top=fs_n>20?fs_n-20:0; }
     else if((c|32)=='l') loopf^=1;
+    else if((c|32)=='n' && (*(uint8_t*)0x7D01)){ if(net_enter()) return 1; fs_scan(); }
     else if(c==0x08){ if(FSP[0]) fs_cd(".."); }
     else if(c==0x20 && fs_n){ uint8_t *e=FSE+(sel_cur<<4);
       if(e[0]<2) fs_cd((char*)e+1);
       else { for(c=0;c<13;c++) fname[c]=e[1+c]; return 1; } }
   } }
 /* save (1) / restore (0) the pristine resident data + load code (0x0180..0x7630) to two mapper segments, so every song starts from the exact startup state */
-static uint8_t fs_seg, pp_seg, sv_seg[2];
+uint8_t fs_seg; static uint8_t pp_seg, sv_seg[2];
 static void snap1(uint8_t sg, uint8_t save, uint8_t *a, uint16_t n){ put_p2(sg); if(save) memcpy(P2,a,n); else memcpy(a,P2,n); }
 static void snap(uint8_t save){ __asm__("di"); snap1(sv_seg[0],save,(uint8_t*)0x0180,0x4000); snap1(sv_seg[1],save,(uint8_t*)0x4180,0x77FF-0x4180); put_p2(orig_p2); __asm__("ei"); }
 /* play loop: lives in the _PLAY segment (page 1 = ps_seg while it runs) */
@@ -1165,7 +1170,7 @@ static uint8_t song(uint8_t fsel_mode){ uint8_t k; uint16_t q;
 out:
   g_state=4; DBW('L'); cleanup(); ps(quit?"Aborted (ESC)\r\n":"Load failed\r\n"); return 1;
 }
-static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.8)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
+static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.9)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
 static void thanks(void){ ps("\x0c" "\x1b" "y5" "Thank you for using TrackPlay!\r\n"); }
 /* ---------- main ---------- */
 void main(void){
@@ -1181,18 +1186,18 @@ void main(void){
   banner();
   { uint16_t top=*(uint16_t*)6;
   if(top<0xCC00){ ps("TPA too small for TRKPLAY (top "); pn(top); ps(", need 52224)\r\n"); return; } }
-  map_init(); orig_p1=(uint8_t)get_p1(); { uint16_t sg=all_seg(); if(sg==0xFFFF){ oom: ps("Out of mapper memory!\r\n"); return; } ps_seg=(uint8_t)sg; ps_copy(sg); }
+  map_init(); orig_p1=(uint8_t)get_p1(); { uint16_t sg=all_seg(); if(sg==0xFFFF){ oom: ps("Out of mapper memory!\r\n"); return; } ps_seg=(uint8_t)sg; seg_decomp(sg,pl_off,0x4000); seg_decomp(sg,fm_off,0x7D90); }
   if(k){ uint8_t r; nseglog=0; r=song(0); free_all(); fre_seg(ps_seg); if(r==2) return; if(!r) thanks(); }
   else { uint8_t r, lf, vo;
     { uint16_t s1=all_seg(), s2=all_seg(), s3=all_seg(), s4=all_seg(); if(s4==0xFFFF) goto oom; fs_seg=(uint8_t)s1; pp_seg=(uint8_t)s2; sv_seg[0]=(uint8_t)s3; sv_seg[1]=(uint8_t)s4; }
-    seg_copy(fs_seg,0x8000+play_len,fsel_len); ps_copy(pp_seg);
+    seg_decomp(fs_seg,fs_off,0x4000); seg_dup(pp_seg,ps_seg);
     nseglog=0; snap(1);
     for(;;){
       ps("\x1b" "x5"); put_p1(fs_seg); r=fsel(); put_p1(orig_p1);
       if(!r) break;
       lf=loopf; vo=vis_on; snap(0); loopf=lf; vis_on=vo;
       set_r800(); banner();
-      put_p2(pp_seg); ps_copy(ps_seg); put_p2(orig_p2);
+      seg_dup(ps_seg,pp_seg);
       r=song(1);
       free_all();
       if(r){ kilbuf(); bdos(0x08,&R); } /* load failed: message stays on screen until a key */

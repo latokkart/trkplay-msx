@@ -14,6 +14,7 @@ MIXSEG = 0xC800
 	.macro MULUW
 	.db 0xED,0xC3
 	.endm
+	.globl _vis_ss,_p2_map_hl
 	.area _DATA
 q_n:	.ds 4
 q_d:	.ds 4
@@ -952,6 +953,7 @@ ofs1:	ld O_steady-XB(ix),a
 	or #1
 	ret
 ofs_w:	.ds 1
+	.area _PLAY
 hg_init:	; ix = channel (no XB): enter grid window 0 of a long sample
 	ld a,(_hv_any)
 	or a
@@ -969,6 +971,7 @@ hg_init:	; ix = channel (no XB): enter grid window 0 of a long sample
 	ld O_hq+2(ix),#1
 	ld O_hq+3(ix),#0x80
 	ret
+	.area _CODE
 hg_k:	.ds 1
 hv_book:
 	ld de,#0
@@ -1352,4 +1355,66 @@ rg_ee:	cp #0xE0
 	ld a,c
 	and #0x0F
 	ld (_pdelay),a
+	ret
+	.area _PLAY
+; vis_clr/vis_set/vis_tst moved here from stubs (play-only) to free resident space
+_vis_clr::
+	ld hl,(_vis_ss)
+	inc h
+	ret z
+	dec h
+	call _p2_map_hl
+	ld hl,#0x8000
+	ld de,#0x8001
+	ld bc,#0x1FFF
+	ld (hl),#0
+	ldir
+	ret
+vis_ptr:
+	ld h,a
+	push hl
+	ld hl,(_vis_ss)
+	inc h
+	jr z,vp_no
+	dec h
+	call _p2_map_hl
+	pop de
+	ld l,d
+	ld h,#0
+	add hl,hl
+	add hl,hl
+	add hl,hl
+	add hl,hl
+	add hl,hl
+	ld a,e
+	rrca
+	rrca
+	rrca
+	and #0x1F
+	or l
+	ld l,a
+	set 7,h
+	ld a,e
+	and #7
+	inc a
+	ld b,a
+	xor a
+	scf
+1$:	rla
+	djnz 1$
+	or a
+	ret
+vp_no:	pop hl
+	xor a
+	ret
+_vis_set::
+	call vis_ptr
+	ret z
+	or (hl)
+	ld (hl),a
+	ret
+_vis_tst::
+	call vis_ptr
+	ret z
+	and (hl)
 	ret

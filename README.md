@@ -1,8 +1,8 @@
-# TRKPLAY v1.8
+# TRKPLAY v1.9
 
 MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (MoonSound / Shockwave, up to 2 MB sample RAM), running under MSX-DOS2 / Nextor.
 
-> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.7** and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
+> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.8**, **TRKPLAY v1.7**, and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
 
 *Vibecoded by Latok in 2026 using Grok Agent*
 
@@ -19,13 +19,16 @@ MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (Mo
 - **Click-free real-hardware OPL4 playback:** zero runtime `mem_mode = 1` writes during playback and clean voice rotation
 - **Multi-slot / expanded-subslot mapper RAM:** automatically uses all available MSX-DOS2 / Nextor internal and external cartridge mapper RAM (e.g. 512 KB internal + 1 MB Carnivore2)
 - **Interactive file selector:** browse drives and directories, toggle loop mode, play songs, and replay or return to the file list when finished
-- **Real-time display:** adaptive full-width per-channel visualizer (`[T]` to toggle) and progress bar with `mm:ss / mm:ss` timer. In loop mode (**Loop: on** / `/L`), the elapsed timer restarts at 00:00 when the song jumps back to a previously played section
+- **Real-time display:** three-row text visualizer with fixed green bars, falling peak caps, and idle-channel baselines, adapting to up to 32 channels (`[T]` to toggle), and a progress bar with `mm:ss / mm:ss` timer. In loop mode (**Loop: on** / `/L`), the elapsed timer restarts at 00:00 when the song jumps back to a previously played section
+- **Network mode:** browse, download, and play MOD, S3M, and XM files from The Mod Archive through any UNAPI TCP/IP implementation (e.g. BadCat WiFi, GR8NET, Obsonet)
+- **Shuffle autoplay:** play local modules in random order, with no repeats within a cycle
 - **Z80-safe startup check:** immediately returns cleanly to DOS with `MSX turboR and OPL4 required!` if run on a non-turboR MSX or without an OPL4
 
 ## Requirements
 - MSX turboR (R800 CPU)
 - OPL4 sound cartridge (MoonSound / Shockwave) with sample RAM (up to 2 MB)
 - MSX-DOS2 or Nextor (52,224 bytes free TPA minimum)
+- Optional, for network mode: a UNAPI TCP/IP implementation
 
 ## Usage
 
@@ -38,11 +41,38 @@ TRKPLAY
 - **SPACE** — Play selected song / enter directory
 - **Backspace** — Parent directory
 - **L** — Toggle loop mode
+- **Z** — Start shuffle autoplay of local modules
+- **N** — Open network mode (shown only when a UNAPI TCP/IP implementation is present)
 - **ESC** — Quit to DOS
 
 After a song finishes (when started from the file selector):
 - **SPACE** — Replay
 - **RET** — Return to file selector
+
+### Network Mode
+Network mode connects to a proxy, a Cloudflare Worker at `trkplay-proxy.latokkart.workers.dev` by default. Press **[H]** to change the proxy; the address is saved in `TRKPLAY.CFG`.
+
+- **1** — A–Z of the whole archive
+- **2** — Featured
+- **3** — Most downloaded
+- **4** — Top rated
+- **5** — New
+- **6** — Random
+- **7** — Genre
+- **S** — Search (prefix)
+- **A** — Artist
+- **F** — Filter by format (ALL, MOD, S3M, XM)
+- **M** — Filter by maximum size (off, 256, 512, 1024 KB)
+- **J** — Jump to a letter (filter the A–Z list by first character)
+- **R** — Reset
+- **L** — Toggle loop mode
+- **K** — Keep the downloaded track under its real name (as a DOS 8.3 filename; existing files are not overwritten)
+- **H** — Change the proxy
+- **Up / Down** — Move selection; **Left / Right** — previous / next page
+- **SPACE / RET** — Download and play the selected track
+- **ESC** — Return to the local file selector
+
+The list shows file sizes, and the **File:** field shows the real name of the downloaded track. Temporary `TRKNET.*` files are deleted when TRKPLAY exits. A failed download shows `Download failed (HTTP nnn)` or `Download incomplete`; partial downloads are deleted and not played.
 
 ### Command-Line Mode
 ```
@@ -51,8 +81,11 @@ TRKPLAY song.mod /l   loop the song
 ```
 
 ### Playback Controls
-- **T** — Toggle per-channel visualizer
-- **ESC** — Stop and quit (or return to file selector)
+- **T** — Toggle per-channel visualizer (on at startup)
+- **Right / SPACE / Z** — Skip to the next track during shuffle autoplay
+- **ESC** — Stop and quit (or return to file selector); also stops shuffle autoplay
+
+The cursor is hidden during playback. On exit, TRKPLAY restores the original screen characters, palette, and cursor.
 
 ## Building from Source
 Requires **SDCC** (with `-mr800` and `sdasz80`) and **Python 3**:
@@ -63,6 +96,15 @@ cd src
 This builds `src/TRKPLAY.COM`.
 
 ## Changelog
+
+### v1.9
+- Added network mode (**N**) for browsing, downloading, and playing Mod Archive modules through any UNAPI TCP/IP implementation, with lists, search, filters, and **K** to keep a downloaded track.
+- Added download error reporting and automatic removal of temporary `TRKNET.*` files on exit.
+- Added shuffle autoplay (**Z**) for local modules, with no repeats within a cycle.
+- Improved the text visualizer: three-row fixed green bars with falling peak caps, adapting to up to 32 channels.
+- Fixed the play screen not showing for fast S3M files at speed 1–2 (e.g. `aryx.s3m`).
+- Hide the cursor during playback and restore the screen, palette, and cursor cleanly on exit.
+- Compressed the player sections in the binary using LZSS, keeping all features in a single `TRKPLAY.COM`.
 
 ### v1.8
 - Added S3M AdLib/FM support through the OPL4's OPL3 core (up to 18 two-operator FM channels), including mixed PCM+FM songs. FM patches are stored in mapper RAM and use no OPL4 sample RAM.

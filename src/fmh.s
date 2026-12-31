@@ -242,3 +242,33 @@ fm_vh:	.ds 1
 fm_vl:	.ds 2
 fm_idx:	.ds 1
 fm_base:	.ds 2
+
+
+; Command-line exit: delete TRKNET.MOD/.S3M/.XM. Placed in ps_seg tail.
+	.org 0x7F40
+del_ps:
+	ld hl,#del_ps_names
+	ld b,#3
+del_ps_loop:
+	push bc
+	push hl
+	ex de,hl
+	ld c,#0x4D
+	call 5
+	pop hl
+del_ps_skip:
+	ld a,(hl)
+	inc hl
+	or a
+	jr nz,del_ps_skip
+	pop bc
+	djnz del_ps_loop
+	ret
+del_ps_names:
+	.ascii "TRKNET.MOD"
+	.db 0
+	.ascii "TRKNET.S3M"
+	.db 0
+	.ascii "TRKNET.XM"
+	.db 0
+
