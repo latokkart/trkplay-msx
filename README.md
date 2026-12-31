@@ -1,8 +1,8 @@
-# TRKPLAY v1.9.1
+# TRKPLAY v1.9.2
 
 MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (MoonSound / Shockwave, up to 2 MB sample RAM), running under MSX-DOS2 / Nextor.
 
-> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.9**, **TRKPLAY v1.8**, **TRKPLAY v1.7**, and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
+> Formerly `xmplay-msx`. Previous releases, including **TRKPLAY v1.9.1**, **TRKPLAY v1.9**, **TRKPLAY v1.8**, **TRKPLAY v1.7**, and the legacy **XMPLAY v2.0** (and v1.0), remain available under [Releases](https://github.com/latokkart/trkplay-msx/releases).
 
 *Vibecoded by Latok in 2026 using Grok Agent*
 
@@ -17,9 +17,9 @@ MOD, S3M, and XM music player for the **MSX turboR** (R800) with an **OPL4** (Mo
   - FM pitch calculated using each instrument's C2SPD, with the FM output level matched to the libopenmpt reference
   - Zero runtime `mem_mode = 1` writes during playback; FM output is silenced on exit
 - **Click-free real-hardware OPL4 playback:** zero runtime `mem_mode = 1` writes during playback and clean voice rotation
-- **Multi-slot / expanded-subslot mapper RAM:** automatically uses all available MSX-DOS2 / Nextor internal and external cartridge mapper RAM (e.g. 512 KB internal + 1 MB Carnivore2)
+- **Multi-slot / expanded-subslot mapper RAM:** automatically uses all available MSX-DOS2 / Nextor internal and external cartridge mapper RAM (e.g. 512 KB internal + 1 MB Carnivore2). Snapshot/backup segments are allocated from any mapper slot, so external RAM (e.g. PicoVerse, MFR, Carnivore2) is used
 - **Interactive file selector:** browse drives and directories, toggle loop mode, play songs, and replay or return to the file list when finished
-- **Real-time display:** three-row text visualizer with fixed green bars, falling peak caps, and idle-channel baselines, adapting to up to 32 channels (`[T]` to toggle), and a progress bar with `mm:ss / mm:ss` timer. In loop mode (**Loop: on** / `/L`), the elapsed timer restarts at 00:00 when the song jumps back to a previously played section
+- **Real-time display:** single-row adaptive full-width per-channel visualizer (as in v1.7/v1.8, requiring no extra mapper segment; `[T]` to toggle), and a progress bar with `mm:ss / mm:ss` timer. In loop mode (**Loop: on** / `/L`), the elapsed timer restarts at 00:00 when the song jumps back to a previously played section
 - **Network mode:** browse, download, and play MOD, S3M, and XM files from The Mod Archive through any UNAPI TCP/IP implementation (e.g. BadCat WiFi, GR8NET, Obsonet)
 - **Shuffle autoplay:** play local modules in random order, with no repeats within a cycle
 - **Z80-safe startup check:** immediately returns cleanly to DOS with `MSX turboR and OPL4 required!` if run on a non-turboR MSX or without an OPL4
@@ -85,7 +85,7 @@ TRKPLAY song.mod /l   loop the song
 - **Right / SPACE / Z** — Skip to the next track during shuffle autoplay
 - **ESC** — Stop and quit (or return to file selector); also stops shuffle autoplay
 
-The cursor is hidden during playback. On exit, TRKPLAY restores the original screen characters, palette, and cursor.
+The cursor is hidden during playback. On exit, TRKPLAY restores the screen, palette, and cursor.
 
 ## Building from Source
 Requires **SDCC** (with `-mr800` and `sdasz80`) and **Python 3**:
@@ -98,6 +98,11 @@ This builds `src/TRKPLAY.COM`.
 Since v1.9.1, the build uses `src/trkplay_orig.asm`, which contains the mapper memory fix that is not present in `src/trkplay.c`. Regenerating this assembly from `trkplay.c` would discard that fix, so the build stops if `REBUILD=1` is set.
 
 ## Changelog
+
+### v1.9.2
+- Restored the single-row v1.7/v1.8 visualizer. The v1.9 three-row visualizer was removed because it needed an extra mapper segment in the internal (primary) mapper.
+- Memory use is now no higher than v1.8. Snapshot/backup segments still come from any mapper slot, so external RAM is used. This makes TRKPLAY more robust than v1.8 on an FS-A1ST with external RAM when a UNAPI network driver or other TSR has taken internal mapper segments.
+- Made the version string consistent between the startup banner and the info screen.
 
 ### v1.9.1
 - Fixed `Out of mapper memory!` on the FS-A1ST, which occurred even with external RAM (PicoVerse, MFR). The A1ST's 256 KB internal mapper leaves only 5 free segments under DOS2/Nextor, and v1.9 asked for a 6th one there for the visualizer.

@@ -6,7 +6,6 @@
 ONC = 0x85
 OFFC = 0x2D
 	.globl _ch_fl,_fl_any,_vdirty,_vaddr,_vw,_vg,_vl,_vt,_nchp,_vis_on,_t_prev,_vis_vdp,_vis_chk
-	.globl vis_tick,vis_mode,vis_exit,vis_draw
 	.globl _shuf,_shuf_lbl,_status,_pos,_songlen,_row,_speed,_bpm,_play_secs,_song_secs,_play_acc
 ORDER = 0xC700
 PATROWS = 0xC300
@@ -246,8 +245,41 @@ pb_em:	out (0x98),a
 	ld a,(_vis_on)
 	or a
 	jr z,chm_end2
-	call vis_draw
-	jr chm_end2
+	; row 23: per-channel visual activity/level meter (Ch [.#|: ...])
+	ld a,#<(23*80)
+	out (0x99),a
+	ld a,#>(23*80)|0x40
+	out (0x99),a
+	ld a,(_vl)
+	call vspc
+	ld a,(_nchp)
+	or a
+	jr z,chm_end
+	ld b,a
+	ld hl,#_ch_fl
+chm_lp:	push bc
+	ld a,(hl)
+	or a
+	ld a,#OFFC
+	jr z,1$
+	ld a,#ONC
+1$:	ld c,a
+	ld a,(_vw)
+	ld b,a
+	ld a,c
+2$:	out (0x98),a
+	djnz 2$
+	pop bc
+	inc hl
+	dec b
+	jr z,chm_end
+	push bc
+	ld a,(_vg)
+	call vspc
+	pop bc
+	jr chm_lp
+chm_end:	ld a,(_vt)
+	call vspc
 chm_end2:	ei
 	pop ix
 	ret
@@ -271,8 +303,13 @@ s_tog:	.asciz "  [T]oggle Visualizer"
 ; void vis_vdp(uint8_t on) [sdcccall(1): A = on]
 ; Screen 0 (80-col) hi-fi green (color 3) accent on row 23 via VDP R#12/R#13 + CT at TXTCOL (0xF3B5)
 _vis_vdp:
+	push af
+	ld hl,(0xF3B5)
+	ld de,#0xF000		; D=240, E=0
+	call vfill
+	pop af
 	or a
-	jp z,vis_exit		; A=0 -> restore visualizer state, R#13=0
+	jr z,vv_r13		; A=0 -> R#13=0, done
 	call tkey_a
 	ld (_t_prev),a
 	ld a,(0xF3E6)		; RG7SAV (current Screen 0 fg/bg)
@@ -282,10 +319,33 @@ _vis_vdp:
 	ld c,#0x8C
 	call vdpw
 	ld a,#0xF0		; permanent highlight (ON=15, OFF=0)
-	ld (0xFFEC),a		; RG13SAV
+	call vv_r13
+vv_row:	ld a,(_vis_on)
+	or a
+	jr z,vv_off
+	ld de,#0x0AFF		; D=10, E=0xFF
+	jr vv_ct
+vv_off:	ld hl,#23*80
+	ld de,#0x5020		; D=80, E=' '
+	call vfill
+	ld de,#0x0A00		; D=10, E=0x00
+vv_ct:	ld hl,(0xF3B5)
+	ld bc,#230
+	add hl,bc
+vfill:	di
+	ld a,l
+	out (0x99),a
+	ld a,h
+	or #0x40
+	out (0x99),a
+	ld b,d
+1$:	ld a,e
+	out (0x98),a
+	djnz 1$
+	ei
+	ret
+vv_r13:	ld (0xFFEC),a		; RG13SAV
 	ld c,#0x8D
-	call vdpw
-vv_row:	jp vis_mode
 vdpw:	di
 	out (0x99),a
 	ld a,c
@@ -323,7 +383,57 @@ _vis_chk:
 	jp vv_row
 	.area _CODE
 ; per-tick note-on flash: only channels whose ch_fl is nonzero are touched
-_chvis:	jp vis_tick
+_chvis:	ld a,(_vis_on)
+	or a
+	ret z
+	ld a,(_fl_any)
+	or a
+	ret z
+	ld a,(_nchp)
+	or a
+	ret z
+	ld b,a
+	ld hl,#_ch_fl
+	ld de,#_vaddr
+cv_lp:	ld a,(hl)
+	or a
+	jr z,cv_nx
+	dec a
+	ld (hl),a
+	push bc
+	ld c,#OFFC
+	jr z,1$
+	ld c,#ONC
+1$:	ex de,hl
+	di
+	ld a,(hl)
+	out (0x99),a
+	inc hl
+	ld a,(hl)
+	or #0x40
+	out (0x99),a
+	dec hl
+	ex de,hl
+	ld a,(_vw)
+	ld b,a
+	ld a,c
+2$:	out (0x98),a
+	djnz 2$
+	ei
+	pop bc
+cv_nx:	inc hl
+	inc de
+	inc de
+	djnz cv_lp
+	ld a,(_nchp)
+	ld b,a
+	ld hl,#_ch_fl
+	xor a
+4$:	or (hl)
+	inc hl
+	djnz 4$
+	ld (_fl_any),a
+	ret
 	.area _PLAY
 s_pbm:	.asciz "] "
 s_pbs:	.asciz " / "
@@ -779,61 +889,3 @@ _shuf_lbl::
 	jp vstr
 s_shuf:	.ascii " [->]next"
 	.db 0
-
-	.area _CODE
-	.globl vis_tick,vis_mode,vis_exit,vis_draw,vis_free,_fre_seg,_p2_map_ab,_orig_p2_slot,_cur_p2_slot,v5_tick,v5_mode,v5_exit,v5_draw
-	.globl vis_seg,vis_off
-vis_seg: .db 0xFF
-vis_off: .dw 0
-; HL = routine in vis_seg (page 2 window 0xA000). Preserves page 2 slot & segment.
-vis_call:
-	ld a,(vis_seg)
-	inc a
-	ret z
-	dec a
-	di
-	push hl
-	ld hl,(_cur_p2_slot)
-	push hl
-	ld hl,#_orig_p2_slot
-	ld b,(hl)
-	call _p2_map_ab
-	di
-	pop de
-	pop hl
-	push de
-	ld bc,#vis_back
-	push bc
-	jp (hl)
-vis_back:
-	pop de
-	ld b,e
-	ld a,d
-	call _p2_map_ab
-	ei
-	ret
-vis_tick:
-	ld hl,#v5_tick
-	jr vis_call
-vis_draw:
-	ld hl,#v5_draw
-	jr vis_call
-vis_mode:
-	ld hl,#v5_mode
-	jr vis_call
-vis_exit:
-	ld hl,#v5_exit
-	jr vis_call
-vis_free:
-	ld a,(vis_seg)
-	inc a
-	ret z
-	dec a
-	ld c,a
-	ld a,#0xFF
-	ld (vis_seg),a
-	ld b,#0
-	push bc
-	call _fre_seg
-	pop af
-	ret

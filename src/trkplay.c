@@ -892,7 +892,7 @@ uint8_t load_info(void){ uint8_t k; uint16_t q;
   ld_bar(100); ld_show();
   /* ---- info screen ---- */
   ps("\x0c");
-  ps("TRKPLAY v1.9.1  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
+  ps("TRKPLAY v1.9.2  MSX turboR (R800) + OPL4 "); pn((uint16_t)ramkb8*128); ps("KB      file: "); ps(fname); nl();
   ps("MOD / S3M / XM player  -  Vibecoded by Latok in 2026 using Grok Agent"); nl(); nl();
   ps("Song    : "); ps(songname); ps(g_fmt==1?" [MOD]":(g_fmt==2?" [S3M]":" [XM]")); ps(" ("); pn(songlen); ps(" pos, "); pn(npat); ps(" pat, "); pn(ninst); ps(" ins)"); nl();
   ps("Channels: "); pn(nchp); ps(" channels on "); pn(nchp>22?24:nchp); ps(" OPL4 voices"); ps(nchp>22?" (dynamic)":""); if(nch>nchp){ ps("  ignored (>32): "); pn(nch-nchp); } nl();
@@ -1170,7 +1170,7 @@ static uint8_t song(uint8_t fsel_mode){ uint8_t k; uint16_t q;
 out:
   g_state=4; DBW('L'); cleanup(); ps(quit?"Aborted (ESC)\r\n":"Load failed\r\n"); return 1;
 }
-static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.9.1)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
+static void banner(void){ ps("\x0c" "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.9.2)\r\n" "Vibecoded by Latok in 2026 using Grok Agent\r\n\r\n"); }
 static void thanks(void){ ps("\x0c" "\x1b" "y5" "Thank you for using TrackPlay!\r\n"); }
 /* ---------- main ---------- */
 void main(void){

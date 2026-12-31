@@ -13196,7 +13196,7 @@ ___str_17:
 	.db 0x0c
 	.db 0x00
 ___str_18:
-	.ascii "TRKPLAY v1.9  MSX turboR (R800) + OPL4 "
+	.ascii "TRKPLAY v1.9.2 MSX turboR (R800) + OPL4 "
 	.db 0x00
 ___str_19:
 	.ascii "KB      file: "
@@ -17071,6 +17071,8 @@ _song:
 	call	_ow
 00119$:
 ;trkplay.c:1162: put_p2(orig_p2); put_p1(ps_seg);
+	ld	hl, #___str_90
+	call	_ps
 	ld	a, (_orig_p2)
 	ld	b, #0x00
 	ld	c, a
@@ -17169,7 +17171,7 @@ _banner:
 	jp	_ps
 ___str_85:
 	.db 0x0c
-	.ascii "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.9.1)"
+	.ascii "TRKPLAY - MOD/S3M/XM player for MSX turboR + OPL4 (v1.9.2)"
 	.db 0x0d
 	.db 0x0a
 	.ascii "Vibecoded by Latok in 2026 using Grok Agent"
@@ -17385,7 +17387,6 @@ _main::
 	ld	a, -3 (ix)
 	or	a, a
 	jr	Z, 00147$
-	call	09191$
 	call	_ld_finish
 	call	_opl_detect
 	or	a, a
@@ -17429,13 +17430,12 @@ _main::
 	call	_thanks
 	jp	00148$
 00147$:
-;trkplay.c:1191: fs_seg (primary), vis_seg (primary, optional), pp_seg & sv_seg[0..1] (any slot, dropping vis_seg if needed)
+;trkplay.c:1191: fs_seg (primary), pp_seg & sv_seg[0..1] (any slot)
 	call	_all_seg
 	inc	h
 	jp	Z, 00132$
 	ld	a, l
 	ld	(_fs_seg+0), a
-	call	09191$
 	call	09192$
 	ld	(_pp_seg), hl
 	call	09192$
@@ -17598,40 +17598,14 @@ _main::
 	call	_kilbuf
 	ei
 00151$:
-	call	vis_free
 ;trkplay.c:1209: }
 	ld	sp, ix
 	pop	ix
 	ret
-09191$:
-	call	_all_seg
-	ld	a, l
-	ld	(vis_seg), a
-	inc	h
-	ret	z
-	ld	de, #0x6000
-	push	de
-	ld	de, (vis_off)
-	push	de
-	dec	h
-	push	hl
-	call	_seg_decomp
-	pop	af
-	pop	af
-	pop	af
-	ret
 09192$:
 	call	_all_seg_any
 	inc	h
-	jr	nz, 09193$
-	ld	a, (vis_seg)
-	inc	a
 	jr	z, 09194$
-	call	vis_free
-	call	_all_seg_any
-	inc	h
-	jr	z, 09194$
-09193$:
 	dec	h
 	ret
 09194$:

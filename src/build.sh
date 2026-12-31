@@ -6,7 +6,7 @@ MVP=${MVP-calc_dur,play_run}
 SAFE=${SAFE-0}; printf "SAFE = %s\nSIMTOP = 0\nENVQ = 0\nENVLD = 0\nNORP = 0\nNOPP = 0\nARB = 0xF0\nHOVER = 1\nHGRID = 1\nHGB = -12\nHSP = 16\nDYNV = 1\nHRV = %s\n" $SAFE ${HRV-12} > safe.inc; CDEF="-DHOVER -DHGRID -DFADE -DHEAD -DSPARE -DDYNV -DARB=0xF0"; [ "$SAFE" = 1 ] && CDEF="$CDEF -DSAFE"
 OUTCOM=${OUTCOM-TRKPLAY.COM}; export OUTCOM
 SD=/usr; export PATH=$SD/bin:$PATH
-for m in crt0 stubs hlp env hwn rowa mark mark2 cto tka pla fmh unapi netasm lzdec shuffle deltmp vis5 $EXTRA; do sdasz80 -o $m.rel $m.s; done
+for m in crt0 stubs hlp env hwn rowa mark mark2 cto tka pla fmh unapi netasm lzdec shuffle deltmp $EXTRA; do sdasz80 -o $m.rel $m.s; done
 # Since v1.9.1, trkplay_orig.asm contains the mapper memory fix and is the source used by this build.
 if [ ! -f trkplay_orig.asm ]; then echo "trkplay_orig.asm is missing" >&2; exit 1; fi
 if [ "$REBUILD" = 1 ]; then echo "REBUILD=1 would overwrite trkplay_orig.asm and discard the v1.9.1 mapper memory fix; aborting." >&2; exit 1; fi
@@ -14,7 +14,7 @@ cp trkplay_orig.asm trkplay.asm
 if [ "${REBUILD-0}" = 1 ] || [ ! -f net.rel ] || [ net.c -nt net.rel ]; then sdcc -mr800 --std-c11 --opt-code-size --max-allocs-per-node 100000 --codeseg FSEL --constseg FSEL -I$SD/share/sdcc/include -c net.c -o net.rel; fi
 python3 mvplay.py trkplay.asm $MVP fsel,fs_fmt,fs_cmp,fs_scan,fs_num,fs_str,fs_row,fs_draw,fs_cd,fs_replay
 for m in trkplay trkplay_l trkplay_p trkplay_f; do sdasz80 -plosgffw $m.rel $m.asm; done
-OBJS="crt0.rel stubs.rel hlp.rel trkplay.rel trkplay_l.rel mark.rel trkplay_p.rel env.rel hwn.rel rowa.rel cto.rel tka.rel pla.rel mark2.rel trkplay_f.rel unapi.rel netasm.rel net.rel fmh.rel lzdec.rel shuffle.rel deltmp.rel vis5.rel $EXTRAO"
+OBJS="crt0.rel stubs.rel hlp.rel trkplay.rel trkplay_l.rel mark.rel trkplay_p.rel env.rel hwn.rel rowa.rel cto.rel tka.rel pla.rel mark2.rel trkplay_f.rel unapi.rel netasm.rel net.rel fmh.rel lzdec.rel shuffle.rel deltmp.rel $EXTRAO"
 sdcc -mr800 --no-std-crt0 --code-loc 0x0180 --data-loc 0 -Wl-b_PLAY=0x4000 -Wl-b_FSEL=0x4000 -L $SD/share/sdcc/lib/r800 $OBJS -o trkplay.ihx
 python3 - <<'P'
 import re, os
@@ -223,8 +223,7 @@ assert ld_src > sl, 'LOAD does not compress'
 LOW = max(0x7800, ld_src + len(ld_z))
 assert LOW < 0x8000, ('compressed LOAD too big', hex(LOW))
 LOWLEN = 0x8000 - LOW
-vis_z = lz_pack(bytes(visb))
-combined = pl_z + fm_z + fs_z + vis_z
+combined = pl_z + fm_z + fs_z
 base = 0x8000 + len(lzd)
 def packed_addr(off):
     return LOW + off if off < LOWLEN else base + off - LOWLEN
@@ -235,7 +234,6 @@ comb_at = R + len(lzd) + len(ld_z)
 pl_off = comb_at
 fm_off = comb_at + len(pl_z)
 fs_off = comb_at + len(pl_z) + len(fm_z)
-vis_off = fs_off + len(fs_z)
 assert comb_at + len(combined) <= 0xC800, ('relocated tail exceeds 0xC800', hex(comb_at+len(combined)))
 RT = packed_addr(len(combined))          # runtime end of compressed data
 tail = bytes(lzd) + ld_z + combined
@@ -258,9 +256,6 @@ fs_sym = sym('_fs_off')
 d[pl_sym] = pl_off & 0xFF; d[pl_sym+1] = pl_off >> 8
 d[fm_sym] = fm_off & 0xFF; d[fm_sym+1] = fm_off >> 8
 d[fs_sym] = fs_off & 0xFF; d[fs_sym+1] = fs_off >> 8
-vo=sym('vis_off')
-d[vo] = vis_off & 0xFF; d[vo+1] = vis_off >> 8
-print('vis_off sym', hex(vo))
 
 # main's "call _ld_unpack" must reach the unpacker at its FILE location (lzdec is not at 0x8000 yet)
 unp = sym('_ld_unpack')
